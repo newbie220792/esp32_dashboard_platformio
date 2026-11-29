@@ -87,3 +87,28 @@ void format_size(char *buf, size_t buf_len, uint64_t bytes);
 // "182 / 320 KB", "7.1 / 8 MB", "1.62 / 1.94 MB": both numbers in the unit
 // that fits `total` (KB below 1 MB, else MB).
 void format_size_pair(char *buf, size_t buf_len, uint64_t part, uint64_t total);
+
+// ---------------- Calendar screen (task 11) ----------------
+
+// GET /api/calendar: {"today","month","marked":[3,10],"total","events":[{start,end,title,all_day}],
+// "synced_at"}. Keeps at most CAL_EVENTS_MAX events; a start/end that is not
+// "HH:MM" becomes ""; titles go through ascii_sanitize. False (and `out`
+// untouched) on malformed JSON, a bad "month"/"today" or a missing "marked".
+bool parse_calendar(const char *json, size_t len, CalendarData &out);
+
+// Calendar arithmetic (proleptic Gregorian). Months are 1..12.
+int cal_days_in_month(int year, int month);        // 28..31, leap years included
+int cal_weekday(int year, int month, int day);     // 0 = Monday ... 6 = Sunday
+int cal_month_index(int year, int month);          // year * 12 + month - 1 (for +/- month math)
+void cal_month_from_index(int index, int &year, int &month);
+// First cell of a 6 x 7 grid starting on Monday: number of days of the
+// previous month shown before day 1 (0..6).
+int cal_lead_days(int year, int month);
+const char *cal_month_name(int month);             // "November"; "" when out of range
+const char *cal_month_abbr(int month);             // "Nov"
+const char *cal_weekday_abbr(int weekday);         // 0 = "Mon" ... 6 = "Sun"
+// "Sun 29 Nov"
+void format_cal_day(char *buf, size_t buf_len, int year, int month, int day);
+// "2026-11" / "2026-11-29" (what the API uses)
+void format_cal_month_key(char *buf, size_t buf_len, int year, int month);
+void format_cal_date_key(char *buf, size_t buf_len, int year, int month, int day);

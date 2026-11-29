@@ -20,6 +20,7 @@ static HomeState *s_home_p;   // PSRAM, see state_init()
 static Settings s_settings;
 static LocationState s_location;
 static AlertsState s_alerts;
+static CalendarState s_calendar;
 static ApiHealthState s_api_health;
 static PhotoState s_photos;
 
@@ -316,4 +317,46 @@ void state_update_photos(bool (*fn)(PhotoState &st, void *ctx), void *ctx) {
         if (changed) bump(StateGroup::Photos);
     }
     if (changed) notify(StateGroup::Photos);
+}
+
+// ---------------- calendar ----------------
+
+CalendarState state_get_calendar() {
+    Lock l;
+    return s_calendar;
+}
+
+void state_set_calendar_loading() {
+    {
+        Lock l;
+        s_calendar.loading = true;
+        bump(StateGroup::Calendar);
+    }
+    notify(StateGroup::Calendar);
+}
+
+void state_set_calendar_data(const CalendarData &d) {
+    {
+        Lock l;
+        s_calendar.data = d;
+        s_calendar.have_data = true;
+        s_calendar.loading = false;
+        s_calendar.offline = false;
+        s_calendar.not_configured = false;
+        bump(StateGroup::Calendar);
+    }
+    notify(StateGroup::Calendar);
+}
+
+void state_set_calendar_error(bool not_configured) {
+    bool changed;
+    {
+        Lock l;
+        changed = s_calendar.loading || !s_calendar.offline || s_calendar.not_configured != not_configured;
+        s_calendar.loading = false;
+        s_calendar.offline = true;
+        s_calendar.not_configured = not_configured;
+        if (changed) bump(StateGroup::Calendar);
+    }
+    if (changed) notify(StateGroup::Calendar);
 }

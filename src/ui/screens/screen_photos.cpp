@@ -26,6 +26,7 @@ static lv_obj_t *s_top, *s_bottom, *s_pills[MAX_PAGES], *s_wifi, *s_clock;
 static lv_obj_t *s_dwell_label, *s_play_label, *s_ctrl_counter;
 static lv_timer_t *s_hide_timer, *s_clock_timer;
 static int s_pages;
+static void (*s_on_clock)();
 
 static PhotoState s_ps;               // last state drawn
 static uint32_t s_ver = UINT32_MAX, s_net_ver = UINT32_MAX;
@@ -122,6 +123,10 @@ static void clock_cb(lv_timer_t *) {
     else lv_label_set_text_fmt(s_clock, "%02d:%02d", tmv.tm_hour, tmv.tm_min);
 }
 
+static void clock_tap_cb(lv_event_t *) {
+    if (s_on_clock) s_on_clock();
+}
+
 static void top_bar_create() {
     s_top = shade(s_tile, TOP_H, true);
     lv_obj_set_style_pad_hor(s_top, UI_PAD, 0);
@@ -152,6 +157,9 @@ static void top_bar_create() {
     lv_obj_align(right, LV_ALIGN_RIGHT_MID, 0, 0);
     s_wifi = ui_label(right, FONT_L, COL_GRAY, LV_SYMBOL_WIFI);
     s_clock = ui_label(right, FONT_M, COL_TEXT, "--:--");
+    lv_obj_add_flag(s_clock, LV_OBJ_FLAG_CLICKABLE);   // opens the Calendar (task 11), ~48 x 36 px target
+    lv_obj_set_ext_click_area(s_clock, 10);
+    lv_obj_add_event_cb(s_clock, clock_tap_cb, LV_EVENT_CLICKED, nullptr);
     s_clock_timer = lv_timer_create(clock_cb, 1000, nullptr);
     clock_cb(nullptr);
 }
@@ -321,6 +329,8 @@ void screen_photos_set_pages(int count, int active) {
         lv_obj_set_style_bg_color(s_pills[i], i == active ? COL_CPU : COL_PILL_OFF, 0);
     }
 }
+
+void screen_photos_set_on_clock(void (*fn)()) { s_on_clock = fn; }
 
 void screen_photos_set_visible(bool visible) {
     if (visible == s_visible) return;

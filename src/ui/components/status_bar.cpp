@@ -9,6 +9,7 @@
 #define ICON_BOX   28   // bell / gear frame
 #define ICON_HIT   6    // extra touch margin each side: 28 + 2*6 = 40px target
 #define BADGE      10
+#define CLOCK_HIT  10   // ~33 x 15 px label + 10 each side: ~48 x 36 px target (task 11)
 
 static lv_obj_t *s_bar;
 static lv_obj_t *s_pills[MAX_PAGES];
@@ -114,6 +115,12 @@ void status_bar_create(lv_obj_t *scr, int page_count, const StatusBarActions &ac
     lv_obj_set_ext_click_area(s_wifi, 6);
     lv_obj_add_event_cb(s_wifi, tap_cb, LV_EVENT_CLICKED, reinterpret_cast<void *>(s_actions.on_wifi_tap));
     s_clock = ui_label(right, FONT_M, COL_TEXT, "--:--");
+    lv_obj_add_flag(s_clock, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_ext_click_area(s_clock, CLOCK_HIT);
+    lv_obj_set_style_radius(s_clock, 4, 0);
+    lv_obj_set_style_bg_color(s_clock, COL_CARD, LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(s_clock, LV_OPA_COVER, LV_STATE_PRESSED);
+    lv_obj_add_event_cb(s_clock, tap_cb, LV_EVENT_CLICKED, reinterpret_cast<void *>(s_actions.on_clock_tap));
 
     lv_timer_create(clock_timer_cb, 1000, nullptr);
     clock_timer_cb(nullptr);

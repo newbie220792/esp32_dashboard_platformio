@@ -15,5 +15,15 @@
   "photos_dir": "/home/pi/Pictures/dashboard",
   "photos_cache": "/var/lib/esp32-dashboard/photo-cache",
   "photos_order": "name",
-  "photos_limit": 100
+  "photos_limit": 100,
+  "calendar": {
+    "provider": "ics",
+    "ics_urls": [],
+    "sync_minutes": 10,
+    "hide_titles": false,
+    "private_as_busy": true,
+    "hide_declined": true,
+    "self_emails": [],
+    "cache": "/var/lib/esp32-dashboard/calendar.json"
+  }
 }

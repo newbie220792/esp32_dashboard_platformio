@@ -22,6 +22,7 @@ ESP32's `services/alerts_service.cpp` and `services/location_service.cpp` throug
 | GET | `/api/alerts` | Alerts screen: on open, every 20 s while open, and when `latest_id` changes | `{"items":[...]}`, at most 10, newest first |
 | POST | `/api/alerts/ack-all` | `Clear all`; the list is emptied only after a 200 | `{"acked":4}` |
 | GET | `/api/location` | at boot, after each reconnect, every 5 min | `{"city":"TP Dong Nai","lat":10.9574,"lon":106.8427}` |
+| GET | `/api/calendar?month=YYYY-MM` | Calendar screen (task 11): on open, on each month change, every 5 min while open; 5 s timeout | see [Calendar](#calendar-task-11) |
 | GET | `/api/health` | System info screen (task 9): only while it is open and Wi-Fi is up, every 10 s, 3 s timeout; the round trip is shown as `OK • 12 ms` | `{"ok":true}` |
 
 | GET | `/api/photos` | Photos tab: each time the tab opens and when the slideshow wraps to photo 1; 5 s timeout | `{"rev":"a41f9c","count":24,"items":[{"id":"p001"}]}` |
@@ -116,4 +117,68 @@ ESP32 NVS key: `photo_s` (namespace `settings`), 5 or 10 seconds per photo, defa
 ```sh
 curl -H "Authorization: Bearer $ALERTS_API_TOKEN" http://192.168.1.50:8080/api/photos
 curl -H "Authorization: Bearer $ALERTS_API_TOKEN" -o p.jpg http://192.168.1.50:8080/api/photos/<id>.jpg
+```
+
+## Calendar (task 11)
+
+Served by `tools/alerts_api.py` from `tools/calendar_sync.py`. **The Pi 5 is the only side that talks to
+Google**; the ESP32 only calls `/api/calendar` and never holds a Google key, token or address.
+
+```json
+{"today":"2026-11-29","month":"2026-11","marked":[3,10,12,19,24,29],"total":4,
+ "events":[{"start":"09:00","end":"09:30","title":"Team standup","all_day":false},
+           {"start":"11:30","end":"","title":"Dentist","all_day":false}],
+ "synced_at":1764380400}
+```
+
+- `today` / `month`: Asia/Saigon (UTC+7, no DST). No `month` = the current month. A month more than 6 months
+  away: `400`. Never synced yet (no cache): `503`, the ESP32 shows `Cannot load`.
+- `marked`: days 1–31 of `month` with at least one event; a multi-day event marks every day it spans; a timed
+  event ending exactly 00:00 does not reach that day.
+- `events`: **today's** events, at most 4, all-day first, then by start time. `total` may be larger (the ESP32
+  then shows 3 rows + `+N more`). A timed event that started yesterday shows `00:00`; one that runs past
+  midnight has no `end`; one covering the whole day is shown as all-day.
+- `title`: ASCII only (diacritics removed: `unidecode` if installed, else Unicode NFKD), control characters
+  -> space, at most 40 characters. Private / confidential events become `Busy` (`private_as_busy`), or every
+  title with `hide_titles` (the screen is visible to anyone in the room).
+- `synced_at`: last good sync with Google (UTC seconds). Older than 1 hour: the ESP32 shows a small yellow dot
+  next to `TODAY`.
+- The response is read from the in-memory cache only (well under 2 KB); Google is never called per request.
+
+### Sync (Pi 5)
+
+Every `sync_minutes` (10) the Pi 5 fetches 6 months back to 6 months ahead, normalises the events and keeps
+them in memory + `cache` (JSON, so a restart serves the last data at once). On an error (Google or the network
+down) the old cache and `synced_at` stay and the next try backs off 1, 2, 4 … minutes up to `sync_minutes`.
+Cancelled events are dropped; events you declined are dropped with `hide_declined`.
+
+Config: a `calendar` object in the same config file (`--config`, example `tools/alerts.example.json`):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `provider` | `ics` | `ics` (secret iCal addresses) or `google_api` (OAuth refresh token) |
+| `ics_urls` | `[]` (= calendar off) | one or more "Secret address in iCal format" (merged) |
+| `google` | `{}` | `client_id`, `client_secret`, `refresh_token`, `calendar_ids` (default `["primary"]`) |
+| `sync_minutes` | 10 | sync period |
+| `hide_titles` | `false` | every title becomes `Busy` |
+| `private_as_busy` | `true` | private / confidential events show `Busy` |
+| `hide_declined` | `true` | skip events you declined |
+| `self_emails` | `[]` | your addresses: how the ICS provider finds your own `ATTENDEE` line |
+| `cache` | `calendar.json` next to `--db` | last good sync |
+
+- **A. ICS (recommended):** Google Calendar → Settings → the calendar → *Integrate calendar* → *Secret
+  address in iCal format*. Read-only, no Google Cloud project. Needs `pip install icalendar
+  recurring-ical-events` (recurring events are expanded locally). If the address leaks, reset it there.
+- **B. Google Calendar API:** a Google Cloud project with the Calendar API, an OAuth client, scope
+  `calendar.readonly`, sign in once to get a refresh token. Uses `events.list` with `singleEvents=true` and
+  `orderBy=startTime` (Google expands recurring events). A project left in *Testing* may get its refresh token
+  revoked after about 7 days: publish it before relying on it. Option A has no such limit.
+
+**Security:** the ICS addresses and the refresh token are secrets. Keep them only in the Pi 5 config file,
+`chmod 600` it (the API warns at start if it is readable by others), never commit it and never put them in the
+ESP32 `secrets.h`. The ESP32 only has the bearer token of this API.
+
+```sh
+pip install icalendar recurring-ical-events unidecode
+curl -H "Authorization: Bearer $ALERTS_API_TOKEN" "http://192.168.1.50:8080/api/calendar?month=2026-11"
 ```

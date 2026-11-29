@@ -10,6 +10,7 @@ Endpoints (JSON, "Authorization: Bearer <token>" required on every call)
   GET  /api/health          {"ok":true}  (System info screen: round-trip time)
   GET  /api/photos          {"rev":"a41f9c","count":24,"items":[{"id":"p001"}]}  (task 10)
   GET  /api/photos/<id>.jpg processed 480x272 baseline JPEG, always with Content-Length
+  GET  /api/calendar?month=YYYY-MM  marked days + today's events (task 11, calendar_sync.py)
 Errors: 400 / 401 / 404 / 500 with {"error":"..."}.
 
 Alerts live in SQLite. A rule engine checks the Pi every --interval seconds:
@@ -29,6 +30,9 @@ only and firewall the port from outside; the token travels in clear text.
 Photos (task 10): set "photos_dir" in the config; see photos.py for the
 processing and the other photos_* keys. Needs Pillow; without it the list is empty.
 
+Calendar (task 11): the "calendar" object in the config (secret ICS addresses or
+a Google refresh token: chmod 600 the config file); see calendar_sync.py.
+
 Setup on the Pi:
   pip install psutil pillow                # rules + photos (use a venv on Bookworm)
   export ALERTS_API_TOKEN=$(openssl rand -hex 24)
@@ -46,8 +50,10 @@ import sqlite3
 import sys
 import threading
 import time
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import calendar_sync
 import photos
 
 MAX_ITEMS = 10
@@ -256,7 +262,7 @@ def rule_loop(store, config_path, interval, stop):
 
 # ---------------------------------------------------------------- HTTP
 
-def make_handler(store, token, config_path, library=None):
+def make_handler(store, token, config_path, library=None, calendar=None):
     expected = ("Bearer " + token).encode()
 
     class Handler(BaseHTTPRequestHandler):
@@ -299,7 +305,7 @@ def make_handler(store, token, config_path, library=None):
         def do_GET(self):
             if not self._authorized():
                 return
-            path = self.path.split("?", 1)[0]
+            path, _, query = self.path.partition("?")
             try:
                 if path == "/api/health":
                     self._send(200, {"ok": True})
@@ -316,6 +322,15 @@ def make_handler(store, token, config_path, library=None):
                         self._send(404, {"error": "no such photo"})
                     else:
                         self._send_jpeg(data, pid)
+                elif path == "/api/calendar":
+                    if calendar is None or not calendar.have_data():
+                        self._send(503, {"error": "calendar not synced yet"})
+                    else:
+                        month = (urllib.parse.parse_qs(query).get("month") or [""])[0]
+                        try:
+                            self._send(200, calendar.payload(month))
+                        except ValueError as e:
+                            self._send(400, {"error": str(e)})
                 elif path == "/api/location":
                     loc = location_payload(load_config(config_path))
                     if loc is None:
@@ -371,7 +386,13 @@ def main():
     except ImportError:
         print("Pillow not installed: /api/photos stays empty (pip install pillow)", file=sys.stderr)
 
-    server = ThreadingHTTPServer((args.bind, args.port), make_handler(store, token, args.config, library))
+    cal_cfg = calendar_sync.settings(load_config(args.config))
+    cal_path = cal_cfg.get("cache") or os.path.join(os.path.dirname(os.path.abspath(args.db)), "calendar.json")
+    calendar = calendar_sync.CalendarCache(cal_path)
+    threading.Thread(target=calendar_sync.sync_loop, daemon=True,
+                     args=(calendar, lambda: load_config(args.config), args.config, stop)).start()
+
+    server = ThreadingHTTPServer((args.bind, args.port), make_handler(store, token, args.config, library, calendar))
     print(f"alerts API on http://{args.bind}:{args.port}", file=sys.stderr)
     try:
         server.serve_forever()

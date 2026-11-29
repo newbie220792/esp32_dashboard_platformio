@@ -10,6 +10,7 @@
 #include "hal/display.h"
 #include "hal/touch.h"
 #include "services/alerts_service.h"
+#include "services/calendar_service.h"
 #include "services/home_service.h"
 #include "services/location_service.h"
 #include "services/mqtt_service.h"
@@ -34,6 +35,7 @@
 //           "location": Pi 5 REST /api/location at boot, on reconnect, every 5 min
 //           "sysinfo" : sketch size once; Pi 5 /api/health every 10 s while System info is open
 //           "photos"  : Pi 5 REST photo list + JPEG download + decode, only while the Photos tab is shown
+//           "calendar": Pi 5 REST /api/calendar, only while the Calendar screen is open
 //   Services write the state store; the UI polls it (core/state.h).
 struct TaskDef {
     TaskFunction_t fn;
@@ -54,6 +56,7 @@ static const TaskDef kTasks[] = {
     {location_service_task, "location", 6144, 1, 0},
     {sysinfo_service_task, "sysinfo", 6144, 1, 0},     // HTTPClient only, no JSON
     {photo_service_task, "photos", 8192, 1, 0},        // HTTPClient + JPEGDEC (its tables live in PSRAM)
+    {calendar_service_task, "calendar", 8192, 1, 0},   // HTTPClient + ArduinoJson (< 2 KB body, filtered)
 };
 
 // BOOT: short press = next tile; hold WIFI_RESET_HOLD_MS = erase the saved
@@ -103,6 +106,7 @@ void app_init() {
     weather_service_init();
     alerts_service_init();
     sysinfo_service_init();
+    calendar_service_init();
     photo_service_init();
 
     for (const TaskDef &t : kTasks) xTaskCreatePinnedToCore(t.fn, t.name, t.stack, nullptr, t.prio, nullptr, t.core);

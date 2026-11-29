@@ -14,7 +14,7 @@
 
 #include "core/models.h"
 
-enum class StateGroup : uint8_t { Net, WifiSetup, Pi5Stats, Services, Home, Weather, Settings, Location, Alerts, ApiHealth, Photos, Count };
+enum class StateGroup : uint8_t { Net, WifiSetup, Pi5Stats, Services, Home, Weather, Settings, Location, Alerts, ApiHealth, Photos, Calendar, Count };
 
 struct NetState {
     bool     wifi_connected;   // STA associated *and* has an IP
@@ -81,6 +81,15 @@ struct PhotoState {
     uint16_t   *frames[2];    // PHOTO_W x PHOTO_H RGB565 (LVGL byte order), nullptr until the tab opens
 };
 
+// Calendar screen (task 11), written by calendar_service.
+struct CalendarState {
+    bool         have_data;        // `data` holds a good answer (kept while offline)
+    bool         loading;          // request in flight
+    bool         offline;          // last request failed / no Wi-Fi
+    bool         not_configured;   // PI5_API_HOST missing in secrets.h
+    CalendarData data;
+};
+
 void state_init();
 
 // Zeroed buffer in PSRAM (falls back to internal RAM). For the ~7 KB HomeConfig /
@@ -138,3 +147,9 @@ void state_update_photos(bool (*fn)(PhotoState &st, void *ctx), void *ctx);
 // ---- Pi 5 health check (sysinfo_service, task 9) ----
 ApiHealthState state_get_api_health();
 void state_set_api_health(ApiHealth status, uint16_t rtt_ms);   // bumps only on change
+
+// ---- calendar (calendar_service, task 11) ----
+CalendarState state_get_calendar();
+void state_set_calendar_loading();                     // loading, the rest kept
+void state_set_calendar_data(const CalendarData &d);   // have_data, not loading / offline
+void state_set_calendar_error(bool not_configured);    // offline (data kept), not loading

@@ -372,6 +372,72 @@ static void test_photo_list() {
     TEST_ASSERT_EQUAL_STRING("i99", l.ids[99]);           // untouched on failure
 }
 
+// ---------------- Calendar (task 11) ----------------
+static void test_calendar_spec_example() {
+    const char *j = R"({"today":"2026-11-29","month":"2026-11","marked":[3,10,12,19,24,29],"total":4,
+        "events":[{"start":"09:00","end":"09:30","title":"Team standup","all_day":false},
+                  {"start":"11:30","end":"","title":"Dentist","all_day":false},
+                  {"start":"","end":"","title":"Sinh nh\u1eadt","all_day":true}],"synced_at":1764380400})";
+    CalendarData c{};
+    TEST_ASSERT_TRUE(parse_calendar(j, strlen(j), c));
+    TEST_ASSERT_EQUAL_STRING("2026-11", c.month);
+    TEST_ASSERT_EQUAL_STRING("2026-11-29", c.today);
+    TEST_ASSERT_EQUAL_HEX32((1u << 2) | (1u << 9) | (1u << 11) | (1u << 18) | (1u << 23) | (1u << 28), c.marked_mask);
+    TEST_ASSERT_EQUAL(4, c.total);
+    TEST_ASSERT_EQUAL(3, c.count);
+    TEST_ASSERT_EQUAL_STRING("09:00", c.events[0].start);
+    TEST_ASSERT_EQUAL_STRING("09:30", c.events[0].end);
+    TEST_ASSERT_EQUAL_STRING("", c.events[1].end);
+    TEST_ASSERT_TRUE(c.events[2].all_day);
+    TEST_ASSERT_EQUAL_STRING("Sinh nh?t", c.events[2].title);   // non-ASCII -> '?'
+    TEST_ASSERT_EQUAL_UINT32(1764380400u, c.synced_at);
+}
+
+static void test_calendar_caps_and_rejects() {
+    const char *j = R"({"today":"2026-11-29","month":"2026-11","marked":[0,1,31,32],"total":9,"events":[
+        {"start":"8:00","title":"a"},{"start":"25:00","title":"b"},{"title":"c"},{"title":"d"},{"title":"e"}]})";
+    CalendarData c{};
+    TEST_ASSERT_TRUE(parse_calendar(j, strlen(j), c));
+    TEST_ASSERT_EQUAL_HEX32(1u | (1u << 30), c.marked_mask);
+    TEST_ASSERT_EQUAL(4, c.count);
+    TEST_ASSERT_EQUAL(9, c.total);
+    TEST_ASSERT_EQUAL_STRING("", c.events[0].start);   // not HH:MM
+    TEST_ASSERT_EQUAL_STRING("", c.events[1].start);
+    CalendarData keep{};
+    keep.total = 7;
+    const char *bad[] = {"{", R"({"today":"2026-11-29","month":"2026-13","marked":[]})",
+                         R"({"today":"2026-02-30","month":"2026-02","marked":[]})",
+                         R"({"today":"2026-11-29","month":"2026-11"})"};
+    for (const char *b : bad) TEST_ASSERT_FALSE(parse_calendar(b, strlen(b), keep));
+    TEST_ASSERT_EQUAL(7, keep.total);   // untouched
+}
+
+static void test_calendar_math() {
+    TEST_ASSERT_EQUAL(29, cal_days_in_month(2024, 2));   // leap
+    TEST_ASSERT_EQUAL(28, cal_days_in_month(2026, 2));
+    TEST_ASSERT_EQUAL(28, cal_days_in_month(2100, 2));   // century, not leap
+    TEST_ASSERT_EQUAL(29, cal_days_in_month(2000, 2));
+    TEST_ASSERT_EQUAL(30, cal_days_in_month(2026, 11));
+    TEST_ASSERT_EQUAL(6, cal_weekday(2026, 11, 29));     // Sunday
+    TEST_ASSERT_EQUAL(6, cal_lead_days(2026, 11));       // Nov 2026 starts on a Sunday: needs 6 rows
+    TEST_ASSERT_EQUAL(3, cal_lead_days(2024, 2));        // Thu 1 Feb 2024
+    TEST_ASSERT_EQUAL(0, cal_lead_days(2027, 2));        // Mon 1 Feb 2027 (28 days: exactly 4 rows)
+    TEST_ASSERT_EQUAL(3, cal_lead_days(2026, 1));        // Thu 1 Jan 2026
+    int y, m;
+    cal_month_from_index(cal_month_index(2026, 11) + 6, y, m);
+    TEST_ASSERT_EQUAL(2027, y);
+    TEST_ASSERT_EQUAL(5, m);
+    cal_month_from_index(cal_month_index(2026, 1) - 1, y, m);
+    TEST_ASSERT_EQUAL(2025, y);
+    TEST_ASSERT_EQUAL(12, m);
+    char b[16];
+    format_cal_day(b, sizeof b, 2026, 11, 29);
+    TEST_ASSERT_EQUAL_STRING("Sun 29 Nov", b);
+    format_cal_month_key(b, sizeof b, 2026, 3);
+    TEST_ASSERT_EQUAL_STRING("2026-03", b);
+    TEST_ASSERT_EQUAL_STRING("November", cal_month_name(11));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_ascii_sanitize);
@@ -383,6 +449,9 @@ int main() {
     RUN_TEST(test_rssi_bars);
     RUN_TEST(test_format_uptime);
     RUN_TEST(test_format_size);
+    RUN_TEST(test_calendar_spec_example);
+    RUN_TEST(test_calendar_caps_and_rejects);
+    RUN_TEST(test_calendar_math);
     RUN_TEST(test_pi_stats);
     RUN_TEST(test_services_spec_example);
     RUN_TEST(test_services_unknown_status_is_stopped);
