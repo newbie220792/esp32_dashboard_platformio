@@ -206,6 +206,29 @@ enum class PhotoStatus : uint8_t {
     NotConfigured,   // PI5_API_HOST missing in secrets.h
 };
 
+// ---------------- Calendar screen (task 11) ----------------
+// GET /api/calendar?month=YYYY-MM. The Pi 5 syncs Google Calendar; the ESP32
+// only reads this summary. Fixed sizes, no allocation.
+#define CAL_EVENTS_MAX 4
+#define CAL_TITLE_LEN  41   // the Pi 5 cuts titles at 40 ASCII chars
+
+struct CalEvent {
+    char start[6];          // "09:00", "" for all-day
+    char end[6];            // "09:30", "" = no end shown
+    char title[CAL_TITLE_LEN];
+    bool all_day;
+};
+
+struct CalendarData {
+    char     month[8];      // "2026-11": the month `marked_mask` belongs to
+    char     today[11];     // "2026-11-29": the day `events` belong to (Pi 5 clock)
+    uint32_t marked_mask;   // bit d-1 set = day d of `month` has an event
+    uint16_t total;         // events today (may be more than `count`)
+    uint8_t  count;         // rows in `events` (<= CAL_EVENTS_MAX)
+    CalEvent events[CAL_EVENTS_MAX];   // all-day first, then by start time
+    uint32_t synced_at;     // last Pi 5 <-> Google sync, epoch s (UTC)
+};
+
 // ---------------- Wi-Fi setup flow (wifi_setup.cpp -> ui_wifi.cpp) ----------------
 enum class WifiSetupState : uint8_t {
     Connecting,       // trying secrets.h / saved network (screen: spinner)

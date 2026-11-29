@@ -12,3 +12,4 @@ void screen_photos_poll();   // swaps in a new frame (300 ms fade) when the serv
 // screen loaded). Tells photo_service to start / stop and hides the controls.
 void screen_photos_set_visible(bool visible);
 void screen_photos_set_pages(int count, int active);   // page dots in the controls bar
+void screen_photos_set_on_clock(void (*fn)());         // clock in the controls bar: Calendar (task 11)

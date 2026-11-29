@@ -24,3 +24,14 @@ void time_service_task(void *) {
 bool time_service_synced() { return time(nullptr) > 1700000000; }   // after Nov 2023
 
 uint32_t time_service_last_sync() { return s_last_sync; }
+
+bool time_service_today(int &year, int &month, int &day) {
+    if (!time_service_synced()) return false;
+    const time_t now = time(nullptr);
+    struct tm tm;
+    localtime_r(&now, &tm);
+    year = tm.tm_year + 1900;
+    month = tm.tm_mon + 1;
+    day = tm.tm_mday;
+    return true;
+}

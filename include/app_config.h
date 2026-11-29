@@ -52,6 +52,12 @@
 #define SYSINFO_API_TIMEOUT_MS  3000
 #define SCREEN_ANIM_MS          200     // Settings <-> System info slide
 
+// ---------------- Calendar screen (task 11) ----------------
+#define CALENDAR_REFRESH_MS (5UL * 60UL * 1000UL)   // re-fetch the shown month while the screen is open
+#define CALENDAR_RETRY_MS   (30UL * 1000UL)         // after an error, while open
+#define CALENDAR_MONTHS     6                       // +/- months reachable with < and >
+#define CALENDAR_STALE_S    3600                    // Pi 5 synced longer ago: yellow dot by TODAY
+
 // ---------------- Screen off (Settings) ----------------
 #define SCREEN_DIM_LEAD_MS 5000   // dim this long before the backlight turns off
 #define SCREEN_DIM_PCT     10     // dimmed brightness, % of the normal level (min 5 %)

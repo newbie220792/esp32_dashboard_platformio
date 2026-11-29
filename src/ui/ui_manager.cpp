@@ -9,6 +9,7 @@
 #include "services/settings_service.h"
 #include "ui/components/status_bar.h"
 #include "ui/screens/screen_alerts.h"
+#include "ui/screens/screen_calendar.h"
 #include "ui/screens/screen_home.h"
 #include "ui/screens/screen_monitor.h"
 #include "ui/screens/screen_photos.h"
@@ -51,7 +52,7 @@ static lv_obj_t *s_tv;
 static lv_obj_t *s_tiles[TILE_COUNT];
 static lv_timer_t *s_rotate_timer;
 static lv_obj_t *s_main_scr, *s_wifi_scr, *s_alerts_scr, *s_settings_scr;
-static int s_return_tile = 0;   // tile to go back to from Alerts / Settings
+static int s_return_tile = 0;   // tile to go back to from Alerts / Settings / Calendar
 static uint32_t s_loc_ver = UINT32_MAX, s_alerts_ver = UINT32_MAX;
 
 static uint32_t s_net_ver = UINT32_MAX, s_setup_ver = UINT32_MAX;
@@ -82,20 +83,21 @@ static void refresh_status() {
     status_bar_set_wifi(s_wifi_ok);
 }
 
-// ---------------- Alerts / Settings / System info overlays ----------------
+// ---------------- Alerts / Settings / System info / Calendar overlays ----------------
 // Own lv_screens, outside the swipe strip. Back returns to the tile left;
 // System info (opened from Settings) goes back to Settings.
 
 static bool overlay_active() {
     lv_obj_t *a = lv_screen_active();
-    return a == s_alerts_scr || a == s_settings_scr || (a && a == screen_sysinfo_get());
+    return a == s_alerts_scr || a == s_settings_scr || (a && (a == screen_sysinfo_get() || a == screen_calendar_get()));
 }
 
-// Every screen change except Settings <-> System info: System info exists only
-// while shown, so it is deleted once another screen is active.
+// Every screen change except the slides into / out of System info and Calendar:
+// those two exist only while shown, so they are deleted once another screen is active.
 static void show_screen(lv_obj_t *scr) {
     lv_screen_load(scr);
     screen_sysinfo_drop();
+    screen_calendar_drop();
 }
 
 static void leave_overlay() {
@@ -131,6 +133,22 @@ static void sysinfo_back() {
 static void open_sysinfo() {
     if (screen_sysinfo_get()) return;   // already open, or still sliding out
     lv_screen_load_anim(screen_sysinfo_create(sysinfo_back), LV_SCR_LOAD_ANIM_MOVE_LEFT, SCREEN_ANIM_MS, 0, false);
+}
+
+// Calendar (task 11): the clock on any tab (status bar, Photos controls). Slides
+// in from the right; Back slides back to the tab left (Photos resumes through
+// refresh_status once the main screen is active again) and LVGL deletes it.
+static void calendar_back() {
+    lv_tileview_set_tile_by_index(s_tv, s_return_tile, 0, LV_ANIM_OFF);
+    refresh_status();
+    lv_screen_load_anim(s_main_scr, LV_SCR_LOAD_ANIM_MOVE_RIGHT, SCREEN_ANIM_MS, 0, true);
+}
+
+static void open_calendar() {
+    if (screen_calendar_get() || lv_screen_active() != s_main_scr) return;   // open / sliding out, or not on a tab
+    s_return_tile = active_tile();
+    lv_screen_load_anim(screen_calendar_create(calendar_back), LV_SCR_LOAD_ANIM_MOVE_LEFT, SCREEN_ANIM_MS, 0, false);
+    refresh_status();   // Photos: stop downloads while away
 }
 
 // ---------------- Wi-Fi setup screens ----------------
@@ -254,6 +272,7 @@ static void poll_all() {
     screen_alerts_poll();
     screen_settings_poll();
     screen_sysinfo_poll();
+    screen_calendar_poll();
     refresh_status();   // cheap: LVGL only redraws properties that changed
 }
 
@@ -307,8 +326,9 @@ void ui_init() {
     }
 
     // created last so it draws above the tileview
-    status_bar_create(scr, TILE_COUNT, StatusBarActions{wifi_reopen, open_alerts, open_settings});
+    status_bar_create(scr, TILE_COUNT, StatusBarActions{wifi_reopen, open_alerts, open_settings, open_calendar});
     screen_photos_set_pages(TILE_COUNT, TILE_PHOTOS);
+    screen_photos_set_on_clock(open_calendar);
 #if AUTO_ROTATE_MS > 0
     s_rotate_timer = lv_timer_create(rotate_timer_cb, AUTO_ROTATE_MS, nullptr);
 #endif

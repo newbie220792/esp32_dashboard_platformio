@@ -3,6 +3,7 @@
 #include <ArduinoJson.h>
 #include <initializer_list>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static void copy_str(char *dst, size_t n, const char *src) {
@@ -422,4 +423,117 @@ bool parse_photo_list(const char *json, size_t len, PhotoList &out) {
     }
     out = tmp;
     return true;
+}
+
+// ---------------- Calendar screen (task 11) ----------------
+
+static bool is_hhmm(const char *s) {
+    return s && strlen(s) == 5 && s[0] >= '0' && s[0] <= '2' && s[1] >= '0' && s[1] <= '9' && s[2] == ':' &&
+           s[3] >= '0' && s[3] <= '5' && s[4] >= '0' && s[4] <= '9' && (s[0] - '0') * 10 + (s[1] - '0') < 24;
+}
+
+static bool digits(const char *s, int n) {
+    for (int i = 0; i < n; i++)
+        if (s[i] < '0' || s[i] > '9') return false;
+    return true;
+}
+
+// "YYYY-MM" (len 7) or "YYYY-MM-DD" (len 10) with a real month / day.
+static bool is_date_key(const char *s, size_t len) {
+    if (!s || strlen(s) != len || !digits(s, 4) || s[4] != '-' || !digits(s + 5, 2)) return false;
+    const int y = atoi(s), m = (s[5] - '0') * 10 + (s[6] - '0');
+    if (m < 1 || m > 12) return false;
+    if (len == 7) return true;
+    if (s[7] != '-' || !digits(s + 8, 2)) return false;
+    const int d = (s[8] - '0') * 10 + (s[9] - '0');
+    return d >= 1 && d <= cal_days_in_month(y, m);
+}
+
+bool parse_calendar(const char *json, size_t len, CalendarData &out) {
+    JsonDocument filter;
+    filter["today"] = true;
+    filter["month"] = true;
+    filter["marked"] = true;
+    filter["total"] = true;
+    filter["synced_at"] = true;
+    filter["events"][0]["start"] = true;
+    filter["events"][0]["end"] = true;
+    filter["events"][0]["title"] = true;
+    filter["events"][0]["all_day"] = true;
+    JsonDocument doc;
+    if (deserializeJson(doc, json, len, DeserializationOption::Filter(filter))) return false;
+    const char *month = doc["month"] | "";
+    const char *today = doc["today"] | "";
+    JsonArray marked = doc["marked"];
+    if (!is_date_key(month, 7) || !is_date_key(today, 10) || marked.isNull()) return false;
+
+    CalendarData tmp{};
+    copy_str(tmp.month, sizeof tmp.month, month);
+    copy_str(tmp.today, sizeof tmp.today, today);
+    for (JsonVariant d : marked) {
+        const int day = d | 0;
+        if (day >= 1 && day <= 31) tmp.marked_mask |= 1UL << (day - 1);
+    }
+    for (JsonObject e : doc["events"].as<JsonArray>()) {
+        if (tmp.count >= CAL_EVENTS_MAX) break;
+        CalEvent &c = tmp.events[tmp.count++];
+        c.all_day = e["all_day"] | false;
+        const char *s = e["start"] | "", *en = e["end"] | "";
+        if (!c.all_day && is_hhmm(s)) copy_str(c.start, sizeof c.start, s);
+        if (!c.all_day && is_hhmm(en)) copy_str(c.end, sizeof c.end, en);
+        ascii_sanitize(c.title, sizeof c.title, e["title"] | "");
+    }
+    const int total = doc["total"] | (int)tmp.count;
+    tmp.total = (uint16_t)(total < tmp.count ? tmp.count : total > 999 ? 999 : total);
+    tmp.synced_at = doc["synced_at"] | 0u;
+    out = tmp;
+    return true;
+}
+
+static bool is_leap(int y) { return (y % 4 == 0 && y % 100 != 0) || y % 400 == 0; }
+
+int cal_days_in_month(int year, int month) {
+    static const uint8_t kDays[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    if (month < 1 || month > 12) return 0;
+    return month == 2 && is_leap(year) ? 29 : kDays[month - 1];
+}
+
+// Sakamoto: 0 = Sunday ... 6 = Saturday, shifted to 0 = Monday.
+int cal_weekday(int year, int month, int day) {
+    static const uint8_t t[12] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
+    if (month < 3) year -= 1;
+    const int sun0 = (year + year / 4 - year / 100 + year / 400 + t[month - 1] + day) % 7;
+    return (sun0 + 6) % 7;
+}
+
+int cal_month_index(int year, int month) { return year * 12 + month - 1; }
+
+void cal_month_from_index(int index, int &year, int &month) {
+    year = index / 12;
+    month = index % 12 + 1;
+}
+
+int cal_lead_days(int year, int month) { return cal_weekday(year, month, 1); }
+
+static const char *const kMonthNames[12] = {"January", "February", "March",     "April",   "May",      "June",
+                                            "July",    "August",   "September", "October", "November", "December"};
+static const char *const kMonthAbbr[12] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                           "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+static const char *const kWeekdayAbbr[7] = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
+
+const char *cal_month_name(int month) { return month >= 1 && month <= 12 ? kMonthNames[month - 1] : ""; }
+const char *cal_month_abbr(int month) { return month >= 1 && month <= 12 ? kMonthAbbr[month - 1] : ""; }
+const char *cal_weekday_abbr(int weekday) { return weekday >= 0 && weekday <= 6 ? kWeekdayAbbr[weekday] : ""; }
+
+void format_cal_day(char *buf, size_t buf_len, int year, int month, int day) {
+    if (!buf || buf_len == 0) return;
+    snprintf(buf, buf_len, "%s %d %s", cal_weekday_abbr(cal_weekday(year, month, day)), day, cal_month_abbr(month));
+}
+
+void format_cal_month_key(char *buf, size_t buf_len, int year, int month) {
+    if (buf && buf_len) snprintf(buf, buf_len, "%04d-%02d", year, month);
+}
+
+void format_cal_date_key(char *buf, size_t buf_len, int year, int month, int day) {
+    if (buf && buf_len) snprintf(buf, buf_len, "%04d-%02d-%02d", year, month, day);
 }

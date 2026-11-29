@@ -7,9 +7,10 @@ Firmware ESP32 hiển thị giao diện LVGL 9 gồm 4 màn hình vuốt ngang (
 3. **Home switches**: điều khiển công tắc nhà theo phòng → cụm → 3 công tắc qua MQTT.
 4. **Photos** (task 10): chiếu ảnh slide từ Pi 5 (REST), mỗi ảnh 5 hoặc 10 s, phủ kín 480x272, không thanh trạng thái.
 
-Ngoài dải vuốt có 3 màn phủ: **Alerts** (chuông, tối đa 10 cảnh báo từ Pi 5 qua REST) và **Settings**
-(bánh răng: độ sáng, tắt màn hình, °C/°F, vị trí chỉ đọc lấy từ Pi 5) của task 8, và **System info** (task 9,
-mở từ hàng cuối của Settings: mạng, bộ nhớ, firmware; chỉ đọc).
+Ngoài dải vuốt có 4 màn phủ: **Alerts** (chuông, tối đa 10 cảnh báo từ Pi 5 qua REST) và **Settings**
+(bánh răng: độ sáng, tắt màn hình, °C/°F, vị trí chỉ đọc lấy từ Pi 5) của task 8, **System info** (task 9,
+mở từ hàng cuối của Settings: mạng, bộ nhớ, firmware; chỉ đọc) và **Calendar** (task 11, chạm vào giờ: lịch
+tháng + sự kiện hôm nay từ Google Calendar, Pi 5 đồng bộ; chỉ đọc).
 
 Thiết kế tham chiếu: https://claude.ai/artifact/8uVQhRJiXyp4GNxhJ5E6Zd
 Đặc tả công việc: `tasks/`.
@@ -36,7 +37,7 @@ Thiết kế tham chiếu: https://claude.ai/artifact/8uVQhRJiXyp4GNxhJ5E6Zd
 - Thẻ SD dùng chung bus với màn: nếu sau này dùng SD thì phải sắp thứ tự thao tác và kiểm tra lại cảm ứng.
 - Flash chỉ 4 MB (`huge_app.csv`, 3 MB cho app, không có OTA; nạp firmware qua USB): chỉ bật font và widget
   LVGL đang dùng. **Đã chốt bỏ OTA** (task 10): không có mã OTA, thanh Firmware size ở System info so với
-  vùng app ~3 MB. Sau task 10 firmware ~1.52 MB. Đổi bảng phân vùng thì phải `pio run -t erase` (xóa cả NVS).
+  vùng app ~3 MB. Sau task 11 firmware ~1.55 MB. Đổi bảng phân vùng thì phải `pio run -t erase` (xóa cả NVS).
 - Phiên bản firmware: **một nguồn duy nhất** `-D FW_VERSION=\"x.y.z\"` trong `build_flags` (`platformio.ini`).
   Thiếu macro thì `app_config.h` báo `#warning` và hiển thị `v?`, build không lỗi.
 - Draw buffer: 2 buffer 1/4 màn hình (480x68) trong PSRAM, chế độ partial.
@@ -63,7 +64,9 @@ Thiết kế tham chiếu: https://claude.ai/artifact/8uVQhRJiXyp4GNxhJ5E6Zd
   `~/.platformio/penv/Scripts/python.exe`; cũng không có `gcc` nên `pio test -e native` không chạy được)
 - API cảnh báo + vị trí trên Pi 5: `ALERTS_API_TOKEN=... sudo -E python3 tools/alerts_api.py --bind <IP LAN>
   --config alerts.json` (mẫu `tools/alerts.example.json`, chi tiết `docs/pi5_api.md`). Ảnh cho tab Photos: khóa
-  `photos_dir` trong config + `pip install pillow` (`tools/photos.py` xử lý một lần và lưu đệm).
+  `photos_dir` trong config + `pip install pillow` (`tools/photos.py` xử lý một lần và lưu đệm). Lịch cho màn
+  Calendar: khối `calendar` trong config + `pip install icalendar recurring-ical-events unidecode`
+  (`tools/calendar_sync.py`; config chứa địa chỉ ICS bí mật nên `chmod 600`, không commit).
 - Script Pi 5: `sudo python3 tools/pi5_stats_publisher.py --host <broker> --services nginx,mosquitto,docker,node-red`
 - Giả lập công tắc (không cần thiết bị thật): `python3 tools/home_sim.py --host <broker> [--drop 3]`.
   `--drop N` bỏ qua lệnh thứ N để thử hết thời gian chờ.
@@ -76,9 +79,11 @@ Chỉ được phụ thuộc **xuống dưới** (kiểm tra bằng `grep` trư�
 app       src/app/app.*        khởi tạo theo thứ tự, tạo mọi task (stack + priority chỉ ở app.cpp)
 ui        src/ui/              ui_manager (điều hướng màn), theme,       ← chỉ tầng này gọi lv_*
                                components/ (status_bar, overlay, gauge, alert_icon, icon_draw, ...),
-                               screens/ (monitor, weather, home, wifi, alerts, settings, sysinfo)
+                               screens/ (monitor, weather, home, photos, wifi, alerts, settings,
+                               sysinfo, calendar)
 services  src/services/        wifi, time, mqtt, pi5, home, weather,     ← không include ui/, không lv_*
-                               settings, location, alerts, sysinfo (+ pi5_api: HTTP tới Pi 5)
+                               settings, location, alerts, sysinfo, photo, calendar
+                               (+ pi5_api: HTTP tới Pi 5)
 core      src/core/            state, events, config, models, parsers    ← không include services/ui/hal
 hal       src/hal/             display, touch, backlight, button,        ← chỉ biết phần cứng + driver LVGL
                                sysinfo (heap, PSRAM, uptime, sketch/phân vùng)
@@ -88,7 +93,7 @@ hal       src/hal/             display, touch, backlight, button,        ← ch�
 - Thứ tự khởi tạo (`app_init`): `state`/`events` → `hal` (button, display + LVGL, backlight, touch) →
   `settings` (NVS → độ sáng + đơn vị) → `location` (bản NVS hoặc mặc định) → `ui_init` →
   `wifi` → `time` → `mqtt` → `pi5`, `home`, `weather` (đăng ký route MQTT trước khi task `mqtt` chạy) → `alerts`
-  → `sysinfo` → tạo task.
+  → `sysinfo` → `calendar` → `photo` → tạo task.
 - `main.cpp` chỉ gọi `app_init()`. Include theo dạng `#include "services/wifi_service.h"` (`-I src`).
 - `include/board_pins.h`: chân GPIO, kích thước panel (chỉ `hal/` dùng). `include/app_config.h`: topic, chu kỳ,
   thời gian chờ, vị trí mặc định (`DEFAULT_CITY/LAT/LON`, chỉ dùng khi Pi 5 chưa trả lời lần nào).
@@ -97,6 +102,8 @@ hal       src/hal/             display, touch, backlight, button,        ← ch�
   `sleep_s`, `unit`, `photo_s` = 5/10 s của tab Photos, mặc định 10), vị trí gần nhất (`location`).
 - `core/models.h`, `core/parsers.*`: struct và hàm parse JSON/topic thuần (không phụ thuộc Arduino/LVGL).
   Env `native` chỉ biên dịch `core/parsers.cpp`; parse mới thì thêm test ở `test/test_parsers/`.
+  Tính lịch thuần (`cal_days_in_month`, `cal_weekday` thứ Hai = 0, `cal_lead_days`, tên tháng/thứ tiếng Anh)
+  cũng ở đây để test được; ngày hôm nay theo giờ máy lấy bằng `time_service_today()` (false khi chưa có NTP).
 - `services/ca_certs.h`: CA gốc ISRG Root X1 cho Open-Meteo (hết hạn 2035).
 - Không đặt tên file `wifi.h`: macOS không phân biệt hoa thường nên sẽ che mất `<WiFi.h>` (dùng `wifi_service.*`).
 - `include/secrets.h`: Wi-Fi, MQTT, mật khẩu AP `SETUP_AP_PASSWORD`, API Pi 5 (`PI5_API_HOST/PORT/TOKEN`;
@@ -144,6 +151,10 @@ keep-alive (`services/pi5_api.*`). Chi tiết: `docs/pi5_api.md`.
   không đổi thì giữ vị trí. `GET /api/photos/<id>.jpg` (timeout 8 s) phải có `Content-Length` ≤ 96 KB, đọc đúng
   số byte đó. Ảnh lỗi bị bỏ qua; quá 3 lỗi liên tiếp hoặc mất Wi-Fi → `Offline` (giữ ảnh cuối), thử lại sau 15 s.
   Pi 5 quyết định ảnh nào và thứ tự (`photos_order`), ESP32 không lọc, không xáo.
+- Calendar (task 11, task `calendar`, stack 8 KB, chỉ khi màn Calendar mở và có IP): `GET /api/calendar?month=YYYY-MM`
+  (timeout 5 s) lúc mở, mỗi lần đổi tháng, mỗi 5 phút khi đang mở (lỗi: 30 s). Một yêu cầu một lúc; đổi tháng
+  nhanh thì câu trả lời của tháng cũ bị bỏ và tải ngay tháng mới nhất. Lỗi / mất mạng giữ dữ liệu cũ + `offline`.
+  Pi 5 đồng bộ Google mỗi 10 phút vào bộ đệm, `/api/calendar` chỉ đọc bộ đệm (`docs/pi5_api.md`).
 - Mọi chuỗi từ Pi 5 qua `ascii_sanitize()`: giữ ASCII, `°`, `•` (`·` thành `•`), ký tự khác thành `?`
   (font Montserrat dựng sẵn không có tiếng Việt).
 
@@ -156,7 +167,8 @@ keep-alive (`services/pi5_api.*`). Chi tiết: `docs/pi5_api.md`.
   LVGL không có Montserrat đậm: các `FONT_*_BOLD` tạm trỏ về font thường cùng cỡ.
 - Padding ngoài 10px, khoảng cách 8px, bo góc thẻ 12.
 - Thanh trạng thái (28px, font 14): chấm 8px + nhãn, 3 chấm chỉ trang (đang chọn 20x4, còn lại 8x4),
-  chuông + bánh răng (khung 28px, vùng chạm 40px), icon Wi-Fi 20px, giờ. Chạm icon Wi-Fi khi chưa kết nối thì mở
+  chuông + bánh răng (khung 28px, vùng chạm 40px), icon Wi-Fi 20px, giờ (chạm: màn Calendar, vùng chạm ~48x36px).
+  Chạm icon Wi-Fi khi chưa kết nối thì mở
   lại màn cấu hình. Chấm: màn 1 và 3 là MQTT, màn 2 là lần lấy thời tiết gần nhất. Nhãn màn 2 = thành phố của Pi 5.
   Chuông có chấm đỏ `#FF6B6B` 10px (viền `#0B0F14`) khi `unacked > 0`.
 - Hàng flex rộng `LV_SIZE_CONTENT` phải dùng `LV_FLEX_ALIGN_START` (đặt hàng bằng `lv_obj_align`). Với `END`, LVGL
@@ -193,6 +205,25 @@ keep-alive (`services/pi5_api.*`). Chi tiết: `docs/pi5_api.md`.
 - Danh sách cuộn dọc: container phải bật CLICKABLE (LVGL tìm đối tượng cuộn từ đối tượng được chạm
   đi lên cha, còn `ui_box()` tắt CLICKABLE), và chỉ đặt `LV_DIR_VER` để vuốt ngang vẫn đổi màn.
   Thanh cuộn 3px `#3A4656` qua `ui_style_scrollbar()` (`ui/theme.h`).
+
+### Màn Calendar (task 11)
+
+- Lối vào: chạm giờ trên thanh trạng thái (tab 1–3) hoặc trên thanh điều khiển của Photos; vùng chạm mở rộng
+  ~48x36 px (`ext_click_area` 10). `open_calendar()` lưu tab, trượt sang trái 200 ms; Back trượt về **đúng tab đã
+  rời** với `auto_del`. Rời tab Photos thì ảnh dừng tải (qua `refresh_status()`), Back thì chạy tiếp.
+- Giống System info: **chỉ tồn tại khi hiển thị**, timer 1 s (nửa đêm, NTP vừa có) xóa trong `LV_EVENT_DELETE`,
+  `show_screen()` xóa màn nếu còn, log `[ui] calendar #N ...` (đo: ~11 KB LVGL khi mở, về đúng mức cũ khi đóng).
+- Thẻ trái 252 px: hàng tiêu đề 28 px (`<` / `>` 32x28 `#2A3646`, vùng chạm 44 px; ngoài ±6 tháng: nền
+  `#1D2733`, không chạm), hàng `Mo..Su` 16 px (Chủ nhật `#FF6B6B`), lưới **luôn 6 hàng** x 24 px. Lưới là **một
+  đối tượng** vẽ bằng `LV_EVENT_DRAW_MAIN` (42 ô, số lấy từ bảng chuỗi tĩnh), không chạm được. Hôm nay: nền
+  `#3DD6C6` bo 8, chữ `#0B0F14`; ngày có sự kiện: chấm 4 px `#F5A524` (ô hôm nay: chấm màu chữ); ngày tháng
+  khác `#3A4656`. Mỗi lần mở bắt đầu ở tháng hiện tại; lưới vẽ ngay bằng tính cục bộ, chấm có khi dữ liệu về
+  (chỉ khi `data.month` = tháng đang xem).
+- Thẻ phải: `TODAY` + ngày (`Sun 29 Nov`), chip `Offline` (khi có dữ liệu cũ), chấm vàng khi `synced_at` cũ
+  hơn 1 giờ. Tối đa 4 dòng 40 px (thanh màu xoay vòng teal/vàng/tím/xanh, giờ `09:00 - 09:30` / `11:30` /
+  `All day`, tiêu đề cắt `...`); hơn 4 sự kiện: 3 dòng + `+N more`. Dòng chỉ hiện khi `data.today` = ngày của
+  ESP32. Thứ tự thông báo: `Pi 5 API not set` → `Time not synced` → vòng xoay (chưa có dữ liệu) / `Cannot load`
+  → `No events today`.
 
 ### Tab Photos (task 10)
 
